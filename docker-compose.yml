@@ -1,53 +1,57 @@
-version: '3'
 services:
   app:
-    container_name: pretix_app
     build:
       dockerfile: Dockerfile
       context: ./docker/pretix
-    restart: always
+    restart: unless-stopped
     depends_on:
-      - database
-      - cache
+      - db
+      - redis
     volumes:
-      - pretix_data:/data
+      - app:/data
       - ./docker/pretix/pretix.cfg:/etc/pretix/pretix.cfg
       - ./docker/pretix/nginx/nginx.conf:/etc/nginx/nginx.conf
       - ./docker/pretix/crontab:/tmp/crontab
-    ports:
-      - "80:80"
-      - "443:443"
+    expose:
+      - 80
+    environment:
+      - PRETIX_DATABASE_PASSWORD=${PRETIX_POSTGRES_PASSWORD:?set in secrets.env}
+      - PRETIX_MAIL_PASSWORD=${PRETIX_MAIL_PASSWORD:?set in secrets.env}
+      - PRETIX_MAIL_ADMINS=j.otto@bvrn.de
+      - PRETIX_PRETIX_REGISTRATION=on
+      - VIRTUAL_HOST=pretix.bvrn.de,tickets.bvrn.de,tickets.mv-angelbachtal.de,shop.mv-angelbachtal.de
+      - VIRTUAL_PORT=80
+      - LETSENCRYPT_HOST=pretix.bvrn.de,tickets.bvrn.de,tickets.mv-angelbachtal.de,shop.mv-angelbachtal.de
+      - LETSENCRYPT_EMAIL=j.otto@bvrn.de
     networks:
-      - backend
+      - default
+      - proxy
 
-  database:
-    image: postgres:16-alpine3.20
-    container_name: database
-    ports:
-      - "5432:5432"
+  db:
+    image: postgres:16-alpine
+    expose:
+      - 5432
     environment:
       - POSTGRES_USER=pretix
-      - POSTGRES_PASSWORD=pretix
+      - POSTGRES_PASSWORD=${PRETIX_POSTGRES_PASSWORD:?set in secrets.env}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - db:/var/lib/postgresql/data
+    restart: unless-stopped
     networks:
-      - backend
+      - default
 
-  cache:
+  redis:
     image: redis:alpine3.20
-    container_name: redis
-    ports:
-      - "6379:6379"
-    restart: always
+    expose:
+      - 6379
+    restart: unless-stopped
     networks:
-      - backend
+      - default
 
 volumes:
-  postgres_data:
-    driver: local
-  pretix_data:
-    driver: local
+  db:
+  app:
 
 networks:
-  backend:
-    external: false
+  proxy:
+    external: true
